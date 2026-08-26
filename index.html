@@ -107,81 +107,94 @@
   .acard .path { font-family:"IBM Plex Mono",monospace; font-size:.72rem; background:var(--paper); border-radius:5px; padding:.3rem .5rem; margin-top:.4rem; overflow-x:auto; }
   .note { color:var(--muted); font-size:.78rem; padding:0 .8rem .7rem; margin:0; }
   .explain { color:var(--muted); font-size:.83rem; max-width:60rem; margin:.1rem 0 0; }
+  body:not(.tech) .techonly { display:none !important; }
+  #story { padding:.7rem .9rem; font-size:.92rem; display:flex; flex-direction:column; gap:.35rem; }
+  #story .old { color:var(--muted); font-size:.8rem; }
+  #story .nowline b { font-weight:600; }
+  #story .alarmline { color:var(--alert); font-weight:600; }
+  #story .loopline { color:var(--accent); font-weight:600; }
 </style>
 
 <div class="wrap">
 <header>
   <h1>Shadow Graph Replay</h1>
-  <span class="sub">160 real IBM AML transactions &middot; 89 accounts &middot; days 155&ndash;191 (test period) &middot; the engine&rsquo;s own algorithm, re-run live in your browser</span>
+  <span class="sub">Watch a fraud-detection system at work &mdash; 160 real bank transactions, replayed exactly as the system processed them</span>
 </header>
-<p class="explain">Press <b>Run</b> and watch the pipeline work: each transaction streams in time order, joins the shadow graph <em>after</em> its features are read (so the future can never leak in), old edges fall out of the 7-day window, fan-in counts grow, and a breadth-first search checks whether the new edge closes a money loop. Scores and alerts are the <b>real final model&rsquo;s outputs</b>; the two alert cards carry the real TreeSHAP explanations.</p>
+<p class="explain">Every dot is an account; every arrow is a payment. Press <b>Run</b> and the payment network builds itself, day by day. Payments older than a week fade away. When a new payment <b>completes a loop</b> (money returning to where it started) or <b>too many accounts pay into one place</b>, the system notices, gives the payment a risk score, and raises an alarm &mdash; with its reasons attached. <b>Tip:</b> pick a slow speed, or use <b>Step</b> to follow one payment at a time.</p>
 
 <div class="controls">
   <button id="btnRun" class="primary">&#9654; Run</button>
-  <button id="btnStep">Step 1 txn</button>
+  <button id="btnStep">Step: 1 payment</button>
   <button id="btnReset">Restart</button>
   <select id="speed" aria-label="Speed">
-    <option value="340">0.5&times;</option>
-    <option value="170" selected>1&times;</option>
+    <option value="1700">0.1&times; (very slow)</option>
+    <option value="680">0.25&times;</option>
+    <option value="340" selected>0.5&times;</option>
+    <option value="170">1&times;</option>
     <option value="85">2&times;</option>
     <option value="40">4&times;</option>
   </select>
-  <span class="clock">day <b id="day">155</b> / 191 &nbsp;&middot;&nbsp; txn <b id="ndone">0</b> / 160 &nbsp;&middot;&nbsp; window <b id="wsize">0</b> edges</span>
+  <button id="btnTech" aria-pressed="false">Technical view: off</button>
+  <span class="clock">day <b id="day">155</b> / 191 &nbsp;&middot;&nbsp; payment <b id="ndone">0</b> / 160 &nbsp;&middot;&nbsp; in view <b id="wsize">0</b></span>
 </div>
 <div class="progress"><div id="pbar"></div></div>
 
 <div class="grid">
   <div>
     <div class="panel" id="graphPanel">
-      <h2><span class="live"></span> Shadow graph &mdash; trailing 7-day window (hover a node or edge)</h2>
+      <h2><span class="live"></span> The payment network &mdash; last 7 days (hover any dot or arrow)</h2>
       <canvas id="cv"></canvas>
       <div class="legend">
-        <span><i></i>payment (fades as it ages out)</span>
-        <span class="lc"><i></i>CYCLE &mdash; verified loop</span>
-        <span class="la"><i></i>&#9888; ALERT transaction</span>
+        <span><i></i>payment (fades as it gets older)</span>
+        <span class="lc"><i></i>money loop found</span>
+        <span class="la"><i></i>&#9888; flagged payment</span>
       </div>
       <div id="tip"></div>
     </div>
     <div class="panel" style="margin-top:1rem">
-      <h2>Pipeline &mdash; where the current transaction is</h2>
+      <h2>The pipeline &mdash; what happens to each payment</h2>
       <div class="stages">
-        <span class="stage done">ETL &#10003;</span>
-        <span class="stage" id="st-evict">WINDOW EVICT</span>
-        <span class="stage" id="st-read">READ FEATURES (past only)</span>
-        <span class="stage" id="st-bfs">CYCLE BFS</span>
-        <span class="stage" id="st-insert">INSERT EDGE</span>
-        <span class="stage" id="st-model">MODEL SCORE</span>
-        <span class="stage" id="st-alert">ALERT</span>
+        <span class="stage done" title="Raw data was cleaned into a standard form">CLEAN DATA &#10003;</span>
+        <span class="stage" id="st-evict" title="Payments older than 7 days leave the view">DROP OLD PAYMENTS</span>
+        <span class="stage" id="st-read" title="Count senders, receivers, activity - using only the past">MEASURE THE NETWORK</span>
+        <span class="stage" id="st-bfs" title="Does this payment complete a money loop?">LOOP CHECK</span>
+        <span class="stage" id="st-insert" title="Only now does the payment join the network">ADD PAYMENT</span>
+        <span class="stage" id="st-model" title="The trained model turns the measurements into a risk score">RISK SCORE</span>
+        <span class="stage" id="st-alert" title="Score above the alarm level -> flagged for an auditor">ALARM</span>
       </div>
-      <p class="note">The order matters: features are read <em>before</em> the edge is inserted &mdash; that ordering is what makes look-ahead structurally impossible.</p>
+      <p class="note">Each payment is <em>measured first, added after</em> &mdash; so the system can never peek at the future. That one ordering rule is what makes the results trustworthy.</p>
     </div>
   </div>
 
   <div style="display:flex; flex-direction:column; gap:1rem; min-width:0">
     <div class="panel">
-      <h2>Current transaction &mdash; as-of features</h2>
+      <h2><span class="live"></span> What&rsquo;s happening</h2>
+      <div id="story" aria-live="polite"><span class="old">Press <b>Run</b> (or <b>Step</b>) to start the replay.</span></div>
+    </div>
+    <div class="panel">
+      <h2>The current payment, measured</h2>
       <div class="readout">
-        <div class="cell"><span class="k">txn</span><span class="v" id="f-id">&ndash;</span></div>
-        <div class="cell"><span class="k">route</span><span class="v" id="f-route" style="font-size:.8rem">&ndash;</span></div>
+        <div class="cell"><span class="k">from &rarr; to</span><span class="v" id="f-route" style="font-size:.8rem">&ndash;</span></div>
         <div class="cell"><span class="k">amount</span><span class="v" id="f-amt">&ndash;</span></div>
-        <div class="cell"><span class="k">in cycle?</span><span class="v" id="f-cyc">&ndash;</span></div>
-        <div class="cell"><span class="k">fan-in (dest)</span><span class="v" id="f-fi">&ndash;</span></div>
-        <div class="cell"><span class="k">fan-out (src)</span><span class="v" id="f-fo">&ndash;</span></div>
-        <div class="cell"><span class="k">dest in-deg</span><span class="v" id="f-di">&ndash;</span></div>
-        <div class="cell"><span class="k">src out-deg</span><span class="v" id="f-do">&ndash;</span></div>
+        <div class="cell"><span class="k">completes a loop?</span><span class="v" id="f-cyc">&ndash;</span></div>
+        <div class="cell"><span class="k">senders into receiver (7d)</span><span class="v" id="f-fi">&ndash;</span></div>
+        <div class="cell techonly"><span class="k">txn id</span><span class="v" id="f-id">&ndash;</span></div>
+        <div class="cell techonly"><span class="k">fan-out (src)</span><span class="v" id="f-fo">&ndash;</span></div>
+        <div class="cell techonly"><span class="k">dest in-deg</span><span class="v" id="f-di">&ndash;</span></div>
+        <div class="cell techonly"><span class="k">src out-deg</span><span class="v" id="f-do">&ndash;</span></div>
         <div class="scorebar">
-          <span class="k"><span>model score (real)</span><span id="f-score">&ndash;</span></span>
+          <span class="k"><span>risk score &mdash; the mark is the alarm level</span><span id="f-score">&ndash;</span></span>
           <div class="bar"><div class="fill" id="f-fill"></div><div class="thr" id="f-thr"></div></div>
         </div>
       </div>
-      <p class="note">Graph counts are computed live on this 160-edge slice; the alert cards below quote the full-pipeline values.</p>
+      <p class="note techonly">Counts are computed live on this 160-edge slice; alarm cards quote full-pipeline values. Scores/threshold are the real persisted model&rsquo;s.</p>
     </div>
-    <div class="panel running" id="logPanel">
-      <h2><span class="live"></span> Engine log</h2>
+    <div class="panel running techonly" id="logPanel">
+      <h2><span class="live"></span> Engine log (technical)</h2>
       <div id="log" aria-live="polite"></div>
     </div>
     <div class="panel">
-      <h2>Audit alerts</h2>
+      <h2>Alarms &mdash; payments the model flagged</h2>
       <div id="alerts"><span class="empty">None yet &mdash; the first fires around day 162.</span></div>
     </div>
   </div>
@@ -347,30 +360,64 @@ function flashStages(hasAlert){ if(reduced){stEls.forEach(el=>el.classList.add("
     el.classList.add("done");
   }, i*(speedMs()/7))); }
 
-/* ---------- readout ---------- */
+/* ---------- readout + narration ---------- */
 const $=id=>document.getElementById(id);
 document.getElementById("f-thr").style.left=(THR*100)+"%";
 function setReadout(e,f){
   $("f-id").textContent=e.id; $("f-route").textContent=e.s+" → "+e.d;
   $("f-amt").textContent="$"+e.a; $("f-fi").textContent=f.fi; $("f-fo").textContent=f.fo;
   $("f-di").textContent=f.di; $("f-do").textContent=f.dout;
-  const c=$("f-cyc"); c.textContent=f.cyc?("YES ×"+f.cyclen):"no"; c.classList.toggle("on",!!f.cyc);
-  const sc=e.score; $("f-score").textContent=sc==null?"(train period)":sc.toFixed(4);
+  const c=$("f-cyc"); c.textContent=f.cyc?(f.cyclen>1?("yes — "+f.cyclen+" steps"):"self-pay"):"no";
+  c.classList.toggle("on",!!f.cyc&&f.cyclen>1);
+  const sc=e.score; $("f-score").textContent=sc==null?"not scored (warm-up)":sc.toFixed(3);
   const fill=$("f-fill"); fill.style.width=(sc==null?0:sc*100)+"%";
   fill.classList.toggle("over", sc!=null&&sc>=THR); }
+const storyEl=document.getElementById("story");
+let storyLines=[];
+function story(html, cls){
+  storyLines.push({html, cls}); if(storyLines.length>3) storyLines.shift();
+  storyEl.innerHTML = storyLines.map((l,ix)=>{
+    const last = ix===storyLines.length-1;
+    return `<span class="${last?(l.cls||"nowline"):"old"}">${l.html}</span>`;
+  }).join("");
+}
+/* plain-language reasons for the alarm cards */
+function plain(feature){
+  const P={ log_amount:"the payment amount itself",
+    amount_zscore_src:"the amount is unusual for this sender",
+    time_since_prev_src:"how quickly the sender paid again",
+    src_count_prior:"the sender's amount of past activity",
+    dest_count_prior:"the receiver's amount of past activity",
+    src_amt_mean_prior:"the sender's usual payment size",
+    src_INIT_BALANCE:"the sender's starting balance",
+    fan_in:"many different senders paying into this account",
+    dest_in_degree:"heavy recent traffic into this account",
+    fan_out:"payments spraying out to many receivers",
+    src_out_degree:"heavy recent traffic out of the sender",
+    in_cycle:"this payment completes a money loop",
+    cycle_length:"the size of the money loop",
+    tgn_edge_expectedness:"the AI found this sender-receiver pair surprising" };
+  if(P[feature])return P[feature];
+  if(feature.startsWith("lap_"))return "a suspicious pattern in the sender's repeated amounts";
+  if(feature.startsWith("tgn_"))return "the AI's learned sense of this account's behavior";
+  if(feature.startsWith("tx_type")||feature.startsWith("category"))return "the payment's type/category";
+  return feature.replaceAll("_"," "); }
 
 /* ---------- alert cards ---------- */
 const alertsEl=document.getElementById("alerts");
 function fireAlert(a, liveFanIn){
   if(alertsEl.querySelector(".empty")) alertsEl.innerHTML="";
   const card=document.createElement("div"); card.className="acard";
-  const drivers=a.drivers.slice(0,4).map(d=>
-    `<tr><td>${d.feature}</td><td class="n">${d.shap>=0?"+":""}${d.shap.toFixed(2)}</td><td class="fam">${d.family}</td></tr>`).join("");
+  const drivers=a.drivers.slice(0,4).filter(d=>d.shap>0).map(d=>
+    `<tr><td>${plain(d.feature)} <span class="fam techonly">(${d.feature}, ${d.family})</span></td>
+     <td class="n">+${d.shap.toFixed(2)}</td></tr>`).join("");
   let ev="";
-  if(a.type==="cycle") ev=`<div class="path">loop: ${a.path_nodes.join(" → ")}</div>`;
-  else ev=`<div class="path">⚠ ${a.n_senders} distinct senders into ${a.dst} in the full graph (${liveFanIn} visible in this slice)</div>`;
-  card.innerHTML=`<h3>⚠ ALERT &middot; rank ${a.rank} &middot; score ${a.score.toFixed(4)}</h3>
-    txn <b>${a.transaction_id}</b>: ${a.src} → ${a.dst} for $${a.amount} at day ${a.t}
+  if(a.type==="cycle") ev=`<div class="path">the loop: ${a.path_nodes.join(" → ")} &mdash; money came back to where it started</div>`;
+  else ev=`<div class="path">⚠ ${a.n_senders} different accounts paid into ${a.dst} within a week (${liveFanIn} of them visible in this slice)</div>`;
+  card.innerHTML=`<h3>⚠ ALARM &middot; risk ${a.score.toFixed(2)} (alarm level ${THR.toFixed(2)})</h3>
+    Account <b>${a.src}</b> paid <b>$${a.amount}</b> to <b>${a.dst}</b> on day ${a.t}
+    <span class="fam techonly">&middot; txn ${a.transaction_id} &middot; rank ${a.rank} of the test period</span>
+    <div style="margin-top:.35rem">Why the model flagged it:</div>
     <table><tbody>${drivers}</tbody></table>${ev}`;
   alertsEl.prepend(card); }
 
@@ -379,7 +426,9 @@ let i=0, timer=null;
 const speedSel=document.getElementById("speed");
 const speedMs=()=>+speedSel.value;
 function step(){
-  if(i>=edges.length){ pause(); log(`<span class="ok">replay complete - 160 transactions, 2 alerts, 0 leaks (features always read before insert)</span>`); return; }
+  if(i>=edges.length){ pause();
+    story("Replay complete — 160 payments processed, 2 alarms raised, and not once did the system look at the future.","loopline");
+    log(`<span class="ok">replay complete - 160 transactions, 2 alerts, 0 leaks (features always read before insert)</span>`); return; }
   const e=edges[i++]; now=e.t; current=e;
   const nEv=evict(now);
   if(nEv) log(`<span class="t">t=${e.t}</span> evict ${nEv} edge${nEv>1?"s":""} older than t-${W}`);
@@ -390,14 +439,24 @@ function step(){
   insert(e);
   setReadout(e,f);
   const a=alertsByTx[e.id];
+  /* plain narration */
+  let ns=`Day ${e.t}: account <b>${e.s}</b> paid <b>$${e.a}</b> to <b>${e.d}</b>.`;
+  if(nEv) ns+=` (${nEv} old payment${nEv>1?"s":""} faded out of view.)`;
+  let ncls="nowline";
+  if(f.cyc&&f.cyclen>1){ ns+=` It completes a ${f.cyclen}-step money loop!`; ncls="loopline"; }
+  if(e.score!=null&&e.score>=THR){ ns+=` Risk ${e.score.toFixed(2)} — above the alarm level.`; ncls="alarmline"; }
+  else if(e.score!=null) ns+=` Risk ${e.score.toFixed(2)} — normal.`;
+  story(ns,ncls);
   let line=`<span class="t">t=${e.t}</span> txn ${e.id} ${e.s}→${e.d} $${e.a} | fan_in=${f.fi} deg=${f.di}`;
   if(f.cyc&&f.cyclen>1) line+=` | <span class="ok">BFS: closes ${f.cyclen}-hop cycle</span>`;
   if(e.score!=null){ line+=` | score ${e.score.toFixed(3)}`;
     if(e.score>=THR) line+=` <span class="bad">≥ ${THR.toFixed(3)} → ALERT</span>`; }
   log(line);
   if(a){ alertEdges.add(e.id);
-    if(a.type==="cycle"&&hops){ cycleGlow=[[e.s,e.d],...hops]; }
-    if(a.type==="fan_in"){ fanStar={dst:e.d, n:a.n_senders, senders:[...(inn.get(e.d)||new Map()).keys()]}; }
+    if(a.type==="cycle"&&hops){ cycleGlow=[[e.s,e.d],...hops];
+      story(`⚠ ALARM: money travelled ${hops.length+1} steps and came back to account ${a.path_nodes[0]} — a classic laundering loop. See the alarm card for the reasons.`,"alarmline"); }
+    if(a.type==="fan_in"){ fanStar={dst:e.d, n:a.n_senders, senders:[...(inn.get(e.d)||new Map()).keys()]};
+      story(`⚠ ALARM: ${a.n_senders} different accounts funneled money into ${e.d} within a week — a collection pattern. See the alarm card for the reasons.`,"alarmline"); }
     fireAlert(a, f.fi);
     log(`<span class="bad">⚠ AUDIT ALERT rank ${a.rank}</span> - TreeSHAP drivers attached; evidence ${a.type==="cycle"?"= verified "+(hops.length+1)+"-hop loop":"= fan-in star"}`);
   }
@@ -415,8 +474,13 @@ function pause(){ clearInterval(timer); timer=null; btnRun.innerHTML="&#9654; Ru
 btnRun.onclick=()=>timer?pause():play();
 speedSel.onchange=()=>{ if(timer){ pause(); play(); } };
 document.getElementById("btnStep").onclick=()=>{ pause(); step(); };
+const btnTech=document.getElementById("btnTech");
+btnTech.onclick=()=>{ const on=document.body.classList.toggle("tech");
+  btnTech.textContent="Technical view: "+(on?"on":"off");
+  btnTech.setAttribute("aria-pressed", on?"true":"false"); };
 document.getElementById("btnReset").onclick=()=>{ pause(); i=0; now=155;
   resetGraph(); cycleGlow=[]; alertEdges.clear(); fanStar=null; current=null;
+  storyLines=[]; storyEl.innerHTML='<span class="old">Press <b>Run</b> (or <b>Step</b>) to start the replay.</span>';
   logEl.innerHTML=""; alertsEl.innerHTML='<span class="empty">None yet - the first fires around day 162.</span>';
   stEls.forEach(x=>x.classList.remove("done","hot","hot-alert"));
   $("day").textContent=155; $("ndone").textContent=0; $("wsize").textContent=0;
